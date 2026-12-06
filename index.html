@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sparse-st-decoder · handwriting decoding from motor cortex</title>
+<meta name="description" content="NeuroHack 2026. CNN + Transformer classifier that decodes attempted handwritten letters from 192-channel motor cortex recordings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div><span class="mono strong">sparse-st-decoder</span> <span class="muted">· handwriting decoding from motor cortex</span></div>
+    <nav aria-label="Sections">
+      <a href="#demo">Demo</a><a href="#architecture">Architecture</a><a href="#training">Training</a><a href="#data">Data</a>
+    </nav>
+    <div class="muted">Bowari, Chalasani · UIUC · NeuroHack 2026</div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- 1. Inference playground -->
+  <section id="demo" class="panel">
+    <div class="panel-head">
+      <div class="row gap">
+        <span class="strong">Test trials</span>
+        <div class="segmented" role="group" aria-label="Test trials" id="trialButtons"></div>
+      </div>
+      <button class="btn btn-primary" id="runBtn" type="button">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 2 L12 7 L3 12 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        Run inference
+      </button>
+    </div>
+
+    <div class="split">
+      <div class="split-main">
+        <div class="caption mono" id="inputCaption">raw trial · 192 ch × 201 bins · threshold-crossing counts</div>
+        <div class="heatmap-wrap" id="heatmapWrap">
+          <canvas id="heatmap" width="201" height="192" aria-label="Heatmap of threshold crossings for the selected trial"></canvas>
+          <div class="scan" id="scan" hidden></div>
+        </div>
+        <div class="axis mono"><span>bin 0</span><span id="hoverReadout">hover a cell · click a row to plot that channel</span><span>bin 200</span></div>
+        <div class="legend mono" id="legend" aria-label="Color scale"></div>
+
+        <div class="trace-head">
+          <span class="strong">Channel trace</span>
+          <span class="mono muted" id="traceLabel">ch 0–4</span>
+          <button class="btn btn-small" id="traceReset" type="button">ch 0–4</button>
+        </div>
+        <svg id="trace" class="trace" viewBox="0 0 1000 180" preserveAspectRatio="none" role="img" aria-label="Threshold crossings over time for selected channels"></svg>
+        <div class="trace-keys mono" id="traceKeys"></div>
+      </div>
+
+      <aside class="split-side mono" aria-live="polite">
+        <div class="side-title">Output</div>
+        <dl class="kv">
+          <dt>status</dt><dd id="oStatus">idle</dd>
+          <dt>argmax</dt><dd class="big" id="oPred">–</dd>
+          <dt>p(argmax)</dt><dd id="oP">–</dd>
+          <dt>p(other 25)</dt><dd id="oRest">–</dd>
+          <dt>label</dt><dd id="oLabel">–</dd>
+          <dt>result</dt><dd id="oResult">–</dd>
+        </dl>
+        <div class="side-title">Trial stats</div>
+        <dl class="kv">
+          <dt>crossings</dt><dd id="sTotal">–</dd>
+          <dt>mean / bin</dt><dd id="sMean">–</dd>
+          <dt>peak</dt><dd id="sPeak">–</dd>
+          <dt>active cells</dt><dd id="sActive">–</dd>
+          <dt>top channels</dt><dd id="sTop">–</dd>
+        </dl>
+        <p class="note" id="oSource"></p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 2. Architecture -->
+  <section id="architecture" class="two-col">
+    <div class="panel">
+      <div class="panel-head"><span class="strong">Forward pass · 8 stages</span><span class="mono muted">361,819 params</span></div>
+      <div id="stageList"></div>
+    </div>
+    <div class="panel stage-detail">
+      <div class="mono muted" id="dStep">stage 1 / 8</div>
+      <h2 id="dName">Input</h2>
+      <p id="dWhat"></p>
+      <p class="muted" id="dWhy"></p>
+      <div class="stat-pair mono">
+        <div><div class="muted small">output shape</div><div class="stat" id="dShape"></div></div>
+        <div><div class="muted small">parameters</div><div class="stat" id="dParams"></div></div>
+      </div>
+      <div class="row gap mt-auto">
+        <button class="btn" id="prevStage" type="button"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2 L4 7 L9 12" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Previous</button>
+        <button class="btn" id="nextStage" type="button">Next<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2 L10 7 L5 12" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Training -->
+  <section id="training" class="panel">
+    <div class="panel-head">
+      <span class="strong">Training · 100 epochs</span>
+      <div class="segmented" role="group" aria-label="Metric">
+        <button type="button" class="seg" data-metric="acc" aria-pressed="true">accuracy</button>
+        <button type="button" class="seg" data-metric="loss" aria-pressed="false">loss</button>
+      </div>
+    </div>
+    <div class="split">
+      <div class="split-main">
+        <div class="mono caption" id="epochReadout">hover the chart for per-epoch values</div>
+        <svg id="chart" class="chart" viewBox="0 0 1000 320" role="img" aria-label="Train and validation curves over 100 epochs"></svg>
+        <div class="trace-keys mono">
+          <span><i class="key" style="background:#111213"></i>train</span>
+          <span><i class="key" style="background:#D9480F"></i>validation</span>
+          <span><i class="key key-dash"></i>checkpoint (epoch 89, lowest val loss)</span>
+        </div>
+      </div>
+      <aside class="split-side">
+        <table class="mono table">
+          <tbody>
+            <tr><th>Test accuracy</th><td>86.54%</td></tr>
+            <tr><th>Test loss</th><td>0.5896</td></tr>
+            <tr><th>Checkpoint val acc (ep 89)</th><td>89.51%</td></tr>
+            <tr><th>Checkpoint val loss</th><td>0.4476</td></tr>
+            <tr><th>Peak val acc (ep 87)</th><td>89.69%</td></tr>
+            <tr><th>First 100% train acc</th><td>epoch 71</td></tr>
+            <tr><th>Chance (1/26)</th><td>3.85%</td></tr>
+            <tr><th>Split train/val/test</th><td>1898 / 572 / 572</td></tr>
+            <tr><th>Optimizer</th><td>AdamW · lr 3e-4 · wd 1e-3</td></tr>
+            <tr><th>Batch · schedule</th><td>32 · cosine</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Train accuracy reaches 100% while validation holds at 85–90% from epoch 50. The gap is overfitting; the test set is the reported number.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 4. Data -->
+  <section id="data" class="two-col">
+    <div class="panel">
+      <div class="panel-head"><span class="strong">Dataset</span><span class="mono muted">Willett et al. 2021 · singleLetters.mat</span></div>
+      <table class="mono table">
+        <tbody>
+          <tr><th>Participant</th><td>T5, intracortical, hand knob of precentral gyrus</td></tr>
+          <tr><th>Arrays</th><td>2 × 96 electrodes = 192 ch</td></tr>
+          <tr><th>Sessions</th><td>10 (t5.2019.05.08 – t5.2020.01.15)</td></tr>
+          <tr><th>Conditions / session</th><td>32 = 26 letters + 5 symbols + doNothing</td></tr>
+          <tr><th>Trials / condition</th><td>27</td></tr>
+          <tr><th>Trials / session</th><td>864</td></tr>
+          <tr><th>Trial cube</th><td>(27, 201, 192) uint8</td></tr>
+          <tr><th>Model input</th><td>(192, 100), z-scored per channel</td></tr>
+          <tr><th>Classes used</th><td>26 letters</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="strong">neuralActivityCube_a · session 1</span><span class="mono muted">from notebook</span></div>
+      <table class="mono table">
+        <tbody>
+          <tr><th>Shape</th><td>(27, 201, 192)</td></tr>
+          <tr><th>Min / max</th><td>0 / 6</td></tr>
+          <tr><th>Mean</th><td>0.1936</td></tr>
+          <tr><th>Std</th><td>0.4763</td></tr>
+          <tr><th>Missing values</th><td>0</td></tr>
+        </tbody>
+      </table>
+      <div class="caption mono pad">trial 0 · 192 ch × 201 bins</div>
+      <div class="pad-x"><canvas id="nbHeatmap" class="nb-heatmap" width="201" height="192" aria-label="Notebook trial 0 for letter a"></canvas></div>
+      <p class="note pad">Also provided per session: meansPerBlock (9 × 192), stdAcrossAllData (1 × 192), arrayGeometryMap (10 × 10).</p>
+    </div>
+  </section>
+
+  <footer class="footer muted">
+    <p>Data: Willett, F. R. et al. "High-performance brain-to-text communication via handwriting." Nature 593, 249–254 (2021). Dryad doi:10.5061/dryad.wh70rxwmv.</p>
+    <p>Trial heatmaps are rebuilt cell by cell from the figures in our notebook and report. Re-rendering the rebuilt grids reproduces the original figure pixels to within one RGB level on average. Outputs shown are the model's recorded test-set predictions for these trials.</p>
+  </footer>
+</main>
+
+<script src="data/trials.js"></script>
+<script src="data/training.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
