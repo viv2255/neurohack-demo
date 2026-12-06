@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sparse-st-decoder · handwriting decoding from motor cortex</title>
-<meta name="description" content="NeuroHack 2026. CNN + Transformer classifier that decodes attempted handwritten letters from 192-channel motor cortex recordings.">
+<title>Sparse Spatiotemporal Neural Decoding of Handwriting from Cortical Activity</title>
+<meta name="description" content="NeuroHack 2026. CNN + Transformer classifier with a learnable sparse channel mask that decodes attempted handwritten letters from 192-channel motor cortex recordings. 86.54% test accuracy over 26 letters.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
@@ -14,11 +14,11 @@
 
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <div><span class="mono strong">sparse-st-decoder</span> <span class="muted">· handwriting decoding from motor cortex</span></div>
+    <div><span class="mono strong">sparse-st-decoder</span> <span class="muted">· Sparse Spatiotemporal Neural Decoding of Handwriting from Cortical Activity</span></div>
     <nav aria-label="Sections">
-      <a href="#demo">Demo</a><a href="#architecture">Architecture</a><a href="#training">Training</a><a href="#data">Data</a>
+      <a href="#demo">Demo</a><a href="#results">Results</a><a href="#architecture">Architecture</a><a href="#training">Training</a><a href="#tsne">t-SNE</a><a href="#methods">Methods</a><a href="#data">Data</a>
     </nav>
-    <div class="muted">Bowari, Chalasani · UIUC · NeuroHack 2026</div>
+    <div class="muted">Alexander Bowari, Vivan Chalasani · UIUC · NeuroHack 2026</div>
   </div>
 </header>
 
@@ -39,8 +39,8 @@
 
     <div class="split">
       <div class="split-main">
-        <div class="caption mono" id="inputCaption">raw trial · 192 ch × 201 bins · threshold-crossing counts</div>
-        <div class="heatmap-wrap" id="heatmapWrap">
+        <div class="caption mono">raw trial · 192 ch × 201 bins (10 ms) · threshold-crossing counts · model input: 192 × 100 after summing bin pairs</div>
+        <div class="heatmap-wrap">
           <canvas id="heatmap" width="201" height="192" aria-label="Heatmap of threshold crossings for the selected trial"></canvas>
           <div class="scan" id="scan" hidden></div>
         </div>
@@ -61,8 +61,8 @@
         <dl class="kv">
           <dt>status</dt><dd id="oStatus">idle</dd>
           <dt>argmax</dt><dd class="big" id="oPred">–</dd>
-          <dt>p(argmax)</dt><dd id="oP">–</dd>
-          <dt>p(other 25)</dt><dd id="oRest">–</dd>
+          <dt>p · paper run</dt><dd id="oP">–</dd>
+          <dt>p · notebook run</dt><dd id="oPnb">–</dd>
           <dt>label</dt><dd id="oLabel">–</dd>
           <dt>result</dt><dd id="oResult">–</dd>
         </dl>
@@ -79,7 +79,54 @@
     </div>
   </section>
 
-  <!-- 2. Architecture -->
+  <!-- 2. Results -->
+  <section id="results" class="two-col">
+    <div class="panel">
+      <div class="panel-head"><span class="strong">Classification · checkpoint at epoch 89</span><span class="mono muted">paper, Table 4</span></div>
+      <table class="mono table table-grid">
+        <thead><tr><th>Set</th><th>Trials</th><th>Accuracy</th><th>Loss</th></tr></thead>
+        <tbody>
+          <tr><th>Train</th><td>1,898</td><td>100.00%</td><td>0.0001</td></tr>
+          <tr><th>Validation</th><td>572</td><td>89.51%</td><td>0.4476</td></tr>
+          <tr><th>Test</th><td>572</td><td>86.54%</td><td>0.5896</td></tr>
+        </tbody>
+      </table>
+      <table class="mono table">
+        <tbody>
+          <tr><th>Correct / incorrect (test)</th><td>495 / 77</td></tr>
+          <tr><th>Error rate</th><td>13.46%</td></tr>
+          <tr><th>Chance (1/26)</th><td>3.85%</td></tr>
+          <tr><th>Accuracy ÷ chance</th><td>22.5×</td></tr>
+          <tr><th>Trainable parameters</th><td>361,819</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="strong">Re-run · checkpoint at epoch 66</span><span class="mono muted">Kaggle notebook, seed 42</span></div>
+      <table class="mono table table-grid">
+        <thead><tr><th>Set</th><th>Trials</th><th>Accuracy</th><th>Loss</th></tr></thead>
+        <tbody>
+          <tr><th>Train</th><td>1,898</td><td>100.00%</td><td>0.0002</td></tr>
+          <tr><th>Validation</th><td>572</td><td>87.06%</td><td>0.4747</td></tr>
+          <tr><th>Test</th><td>572</td><td>86.01%</td><td>0.6095</td></tr>
+        </tbody>
+      </table>
+      <table class="mono table">
+        <tbody>
+          <tr><th>Correct (test)</th><td>492 / 572</td></tr>
+          <tr><th>Top-3 / top-5 accuracy</th><td>97.73% / 99.13%</td></tr>
+          <tr><th>Macro precision / recall</th><td>86.70% / 86.01%</td></tr>
+          <tr><th>Macro F1</th><td>86.00%</td></tr>
+          <tr><th>Cohen's κ / MCC</th><td>0.8545 / 0.8548</td></tr>
+          <tr><th>95% CI (Wilson)</th><td>82.93% – 88.62%</td></tr>
+          <tr><th>Accuracy ÷ chance</th><td>22.36×</td></tr>
+        </tbody>
+      </table>
+      <p class="note pad">Same code and split, retrained. Test accuracy differs by 0.53 points between runs; the paper's 86.54% sits inside this run's 95% interval.</p>
+    </div>
+  </section>
+
+  <!-- 3. Architecture -->
   <section id="architecture" class="two-col">
     <div class="panel">
       <div class="panel-head"><span class="strong">Forward pass · 8 stages</span><span class="mono muted">361,819 params</span></div>
@@ -101,13 +148,19 @@
     </div>
   </section>
 
-  <!-- 3. Training -->
+  <!-- 4. Training -->
   <section id="training" class="panel">
     <div class="panel-head">
       <span class="strong">Training · 100 epochs</span>
-      <div class="segmented" role="group" aria-label="Metric">
-        <button type="button" class="seg" data-metric="acc" aria-pressed="true">accuracy</button>
-        <button type="button" class="seg" data-metric="loss" aria-pressed="false">loss</button>
+      <div class="row gap">
+        <div class="segmented" role="group" aria-label="Training run">
+          <button type="button" class="seg" data-run="paper" aria-pressed="true">paper run</button>
+          <button type="button" class="seg" data-run="notebook" aria-pressed="false">notebook run</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Metric">
+          <button type="button" class="seg" data-metric="acc" aria-pressed="true">accuracy</button>
+          <button type="button" class="seg" data-metric="loss" aria-pressed="false">loss</button>
+        </div>
       </div>
     </div>
     <div class="split">
@@ -117,43 +170,89 @@
         <div class="trace-keys mono">
           <span><i class="key" style="background:#111213"></i>train</span>
           <span><i class="key" style="background:#D9480F"></i>validation</span>
-          <span><i class="key key-dash"></i>checkpoint (epoch 89, lowest val loss)</span>
+          <span id="ckptKey"><i class="key key-dash"></i>checkpoint (lowest val loss)</span>
         </div>
       </div>
       <aside class="split-side">
         <table class="mono table">
-          <tbody>
-            <tr><th>Test accuracy</th><td>86.54%</td></tr>
-            <tr><th>Test loss</th><td>0.5896</td></tr>
-            <tr><th>Checkpoint val acc (ep 89)</th><td>89.51%</td></tr>
-            <tr><th>Checkpoint val loss</th><td>0.4476</td></tr>
-            <tr><th>Peak val acc (ep 87)</th><td>89.69%</td></tr>
-            <tr><th>First 100% train acc</th><td>epoch 71</td></tr>
-            <tr><th>Chance (1/26)</th><td>3.85%</td></tr>
-            <tr><th>Split train/val/test</th><td>1898 / 572 / 572</td></tr>
-            <tr><th>Optimizer</th><td>AdamW · lr 3e-4 · wd 1e-3</td></tr>
-            <tr><th>Batch · schedule</th><td>32 · cosine</td></tr>
-          </tbody>
+          <tbody id="runTable"></tbody>
         </table>
-        <p class="note">Train accuracy reaches 100% while validation holds at 85–90% from epoch 50. The gap is overfitting; the test set is the reported number.</p>
+        <p class="note">Train accuracy first hits 100% at epoch 71 (paper run) and 72 (notebook run). After epoch 50, validation stays between 83% and 90%. The gap is overfitting; the held-out test set is the reported number.</p>
       </aside>
     </div>
   </section>
 
-  <!-- 4. Data -->
+  <!-- 5. t-SNE -->
+  <section id="tsne" class="panel">
+    <div class="panel-head"><span class="strong">Learned representations · t-SNE</span><span class="mono muted">paper, Figure 2</span></div>
+    <div class="split">
+      <figure class="split-main fig">
+        <img src="assets/tsne-paper.png" width="1193" height="889" loading="lazy" alt="Two-dimensional t-SNE projection of the 64-dimensional features before the final layer, for the 572 held-out test trials, colored by intended letter. Most letters form their own cluster.">
+      </figure>
+      <aside class="split-side">
+        <table class="mono table">
+          <tbody>
+            <tr><th>Features</th><td>64-d, input to final Linear</td></tr>
+            <tr><th>Trials</th><td>572 held-out test</td></tr>
+            <tr><th>Projection</th><td>t-SNE, 2-d</td></tr>
+            <tr><th>Perplexity</th><td>30</td></tr>
+            <tr><th>Init</th><td>PCA, seed 42</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Each point is one test trial, colored by the letter the participant attempted. Most letters form a separate cluster. U, V, R and N sit close together near the bottom of the map, as do B and P on the right.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 6. Methods -->
+  <section id="methods" class="two-col">
+    <div class="panel">
+      <div class="panel-head"><span class="strong">Preprocessing and split</span><span class="mono muted">from notebook</span></div>
+      <table class="mono table">
+        <tbody>
+          <tr><th>Trials used</th><td>3,042 (26 letters, 10 sessions)</td></tr>
+          <tr><th>Time binning</th><td>bins 0–199 summed in pairs → 100 × 20 ms</td></tr>
+          <tr><th>Normalization</th><td>z-score per channel, per session</td></tr>
+          <tr><th>Normalization stats</th><td>training trials only · ε = 0.01</td></tr>
+          <tr><th>Split</th><td>15% test / 15% val / 70% train</td></tr>
+          <tr><th>Stratified by</th><td>session × letter</td></tr>
+          <tr><th>Seed</th><td>42</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="strong">Training configuration</span><span class="mono muted">paper Table 3 + notebook</span></div>
+      <table class="mono table">
+        <tbody>
+          <tr><th>Optimizer</th><td>AdamW · lr 3e-4 · wd 1e-3</td></tr>
+          <tr><th>Gate parameters</th><td>lr 3e-4 · no weight decay</td></tr>
+          <tr><th>Schedule</th><td>cosine, 100 epochs</td></tr>
+          <tr><th>Batch size</th><td>32</td></tr>
+          <tr><th>Sparsity coefficient λ</th><td>0.1</td></tr>
+          <tr><th>Dropout conv / xfmr / clf</th><td>0.1 / 0.1 / 0.3</td></tr>
+          <tr><th>Augment: amplitude</th><td>× (1 ± 0.1)</td></tr>
+          <tr><th>Augment: Gaussian noise</th><td>σ = 0.1</td></tr>
+          <tr><th>Augment: time shift</th><td>± 5 bins</td></tr>
+          <tr><th>Augment: channel drop</th><td>p = 0.05</td></tr>
+          <tr><th>Checkpoint</th><td>lowest validation loss</td></tr>
+          <tr><th>Hardware</th><td>Kaggle GPU (CUDA)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7. Data -->
   <section id="data" class="two-col">
     <div class="panel">
       <div class="panel-head"><span class="strong">Dataset</span><span class="mono muted">Willett et al. 2021 · singleLetters.mat</span></div>
       <table class="mono table">
         <tbody>
-          <tr><th>Participant</th><td>T5, intracortical, hand knob of precentral gyrus</td></tr>
+          <tr><th>Participant</th><td>T5, hand knob of precentral gyrus</td></tr>
           <tr><th>Arrays</th><td>2 × 96 electrodes = 192 ch</td></tr>
           <tr><th>Sessions</th><td>10 (t5.2019.05.08 – t5.2020.01.15)</td></tr>
-          <tr><th>Conditions / session</th><td>32 = 26 letters + 5 symbols + doNothing</td></tr>
-          <tr><th>Trials / condition</th><td>27</td></tr>
-          <tr><th>Trials / session</th><td>864</td></tr>
-          <tr><th>Trial cube</th><td>(27, 201, 192) uint8</td></tr>
-          <tr><th>Model input</th><td>(192, 100), z-scored per channel</td></tr>
+          <tr><th>Conditions / file</th><td>32 = 26 letters + 5 symbols + doNothing</td></tr>
+          <tr><th>Trial cube</th><td>(trials, 201, 192) uint8</td></tr>
+          <tr><th>Session 1 trials / condition</th><td>27</td></tr>
           <tr><th>Classes used</th><td>26 letters</td></tr>
         </tbody>
       </table>
@@ -171,13 +270,13 @@
       </table>
       <div class="caption mono pad">trial 0 · 192 ch × 201 bins</div>
       <div class="pad-x"><canvas id="nbHeatmap" class="nb-heatmap" width="201" height="192" aria-label="Notebook trial 0 for letter a"></canvas></div>
-      <p class="note pad">Also provided per session: meansPerBlock (9 × 192), stdAcrossAllData (1 × 192), arrayGeometryMap (10 × 10).</p>
+      <p class="note pad">Also provided per session: meansPerBlock, stdAcrossAllData, arrayGeometryMap.</p>
     </div>
   </section>
 
   <footer class="footer muted">
     <p>Data: Willett, F. R. et al. "High-performance brain-to-text communication via handwriting." Nature 593, 249–254 (2021). Dryad doi:10.5061/dryad.wh70rxwmv.</p>
-    <p>Trial heatmaps are rebuilt cell by cell from the figures in our notebook and report. Re-rendering the rebuilt grids reproduces the original figure pixels to within one RGB level on average. Outputs shown are the model's recorded test-set predictions for these trials.</p>
+    <p>Trial heatmaps are rebuilt cell by cell from the figures in our paper and notebook; re-rendering them reproduces the original figure pixels to within about one RGB level. Predicted letters and probabilities are recorded outputs from the two training runs listed under Results. The page does not run the model.</p>
   </footer>
 </main>
 

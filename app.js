@@ -12,8 +12,8 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const STAGES = [
-    ['Input', '192 × 100', '0', 'Threshold-crossing counts from 192 electrodes. The raw trial has 201 bins; the model takes 100 bins of 20 ms (2 s). Each channel is z-scored with training-set mean and std.', 'Test statistics are not used for normalization, to avoid leakage.'],
-    ['Sparse channel mask', '192 × 100', '192', 'One learnable gate per channel, g = σ(w), initialized at w = 3 (g ≈ 0.953). Every value on channel c is multiplied by g_c.', 'The loss adds λ · mean(g). Channels that do not lower cross-entropy are pushed toward zero.'],
+    ['Input', '192 × 100', '0', 'Threshold-crossing counts from 192 electrodes. The raw trial has 201 bins of 10 ms; bins 0–199 are summed in pairs to give 100 bins of 20 ms (2 s). Each channel is z-scored per session (ε = 0.01).', 'Normalization statistics come from training trials only, to avoid leakage.'],
+    ['Sparse channel mask', '192 × 100', '192', 'One learnable gate per channel, g = σ(w), initialized at w = 3 (g ≈ 0.953). Every value on channel c is multiplied by g_c.', 'The loss adds λ · mean(g) with λ = 0.1. Channels that do not lower cross-entropy are pushed toward zero.'],
     ['Temporal convolutions', '128 × 100', '86,592', 'Conv1D 192→64 (kernel 5), then 64→128 (kernel 3). Each is followed by BatchNorm and GELU. Padding keeps 100 bins.', 'Shared weights detect a firing pattern at any time offset. Receptive field after two layers: 7 bins (140 ms).'],
     ['Max pool + dropout', '128 × 50', '0', 'MaxPool1D, kernel 2, stride 2. Dropout p = 0.1 during training.', 'Halves sequence length, so self-attention runs 2,500 comparisons instead of 10,000. Adds tolerance to 20 ms timing jitter.'],
     ['Positional encoding', '50 × 128', '0', 'Transpose to 50 tokens of 128 features, one token per 40 ms. Add a fixed sinusoidal encoding.', 'Self-attention is order-invariant without it.'],
@@ -29,9 +29,9 @@
   // ---------- data ----------
   const trials = (window.NH_TRIALS || []).map((t) => Object.assign({}, t, { data: decode(t.grid) }));
   const nbTrial = window.NH_NOTEBOOK_TRIAL ? Object.assign({}, window.NH_NOTEBOOK_TRIAL, { data: decode(window.NH_NOTEBOOK_TRIAL.grid) }) : null;
-  const training = window.NH_TRAINING;
+  const runs = window.NH_RUNS;
 
-  const state = { trial: 0, phase: 'idle', stage: 0, channels: [0, 1, 2, 3, 4], metric: 'acc', timers: [] };
+  const state = { trial: 0, phase: 'idle', stage: 0, channels: [0, 1, 2, 3, 4], metric: 'acc', run: 'paper', timers: [] };
   const at = (t, ch, bin) => t.data[ch * BINS + bin];
 
   // ---------- heatmaps ----------
@@ -99,7 +99,7 @@
     $('sPeak').textContent = String(peak);
     $('sActive').textContent = ((active / (CH * BINS)) * 100).toFixed(1) + '%';
     $('sTop').textContent = top.join(', ');
-    $('oSource').textContent = 'Trial source: ' + t.source + '. Output: recorded test-set prediction for this trial (top-1 probability only).';
+    $('oSource').textContent = 'Held-out test trial · ' + t.source + '. Probabilities are the recorded top-1 outputs of each training run for this trial.';
   }
 
   function renderOutput() {
@@ -108,8 +108,8 @@
     $('oStatus').textContent = state.phase === 'running' ? 'running · stage ' + (state.stage + 1) + '/8' : state.phase;
     $('oPred').textContent = done ? t.pred : '–';
     $('oPred').style.color = done ? '' : '#5C5F66';
-    $('oP').textContent = done ? t.p.toFixed(1) + '%' : '–';
-    $('oRest').textContent = done ? (100 - t.p).toFixed(1) + '%' : '–';
+    $('oP').textContent = done ? t.p_paper.toFixed(1) + '%' : '–';
+    $('oPnb').textContent = done ? t.p_nb.toFixed(1) + '%' : '–';
     $('oLabel').textContent = t.label;
     const res = $('oResult');
     res.textContent = done ? (t.pred === t.label ? 'match' : 'miss') : '–';
@@ -190,8 +190,10 @@
     const svg = $('chart');
     svg.innerHTML = '';
     const acc = state.metric === 'acc';
+    const training = runs[state.run];
     const tr = acc ? training.train_acc : training.train_loss;
     const va = acc ? training.val_acc : training.val_loss;
+    const ck = training.checkpoint - 1;
     const ymax = acc ? 100 : Math.ceil(Math.max(...tr, ...va) * 2) / 2;
     const n = tr.length;
     const x = (i) => CH_L + (i / (n - 1)) * (CH_R - CH_L);
@@ -207,7 +209,7 @@
       const tx = svgEl('text', { x: x(e - 1), y: CH_B + 22, 'text-anchor': e === 100 ? 'end' : (e === 1 ? 'start' : 'middle'), fill: '#5C5F66', 'font-size': 12, 'font-family': 'JetBrains Mono, monospace' });
       tx.textContent = 'ep ' + e; svg.appendChild(tx);
     });
-    svg.appendChild(svgEl('line', { x1: x(88), x2: x(88), y1: CH_T, y2: CH_B, stroke: '#5C5F66', 'stroke-dasharray': '3 3' }));
+    svg.appendChild(svgEl('line', { x1: x(ck), x2: x(ck), y1: CH_T, y2: CH_B, stroke: '#5C5F66', 'stroke-dasharray': '3 3' }));
     const line = (arr, color) => svg.appendChild(svgEl('polyline', { points: arr.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' '), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
     line(tr, '#111213'); line(va, '#D9480F');
     const cursor = svgEl('line', { x1: 0, x2: 0, y1: CH_T, y2: CH_B, stroke: '#111213', 'stroke-width': 1, visibility: 'hidden' });
@@ -225,9 +227,27 @@
     hit.addEventListener('mouseleave', () => { cursor.setAttribute('visibility', 'hidden'); readout.textContent = 'hover the chart for per-epoch values'; });
   }
 
+  function renderRunTable() {
+    const r = runs[state.run], ck = r.checkpoint - 1;
+    const peak = Math.max(...r.val_acc), peakEp = r.val_acc.indexOf(peak) + 1;
+    const first100 = r.train_acc.findIndex((v) => v >= 100) + 1;
+    const rows = [
+      ['Run', r.name],
+      ['Checkpoint epoch', String(r.checkpoint)],
+      ['Val acc at checkpoint', r.val_acc[ck].toFixed(2) + '%'],
+      ['Val loss at checkpoint', r.val_loss[ck].toFixed(4)],
+      ['Peak val acc', peak.toFixed(2) + '% (ep ' + peakEp + ')'],
+      ['First 100% train acc', 'epoch ' + first100],
+      ['Test accuracy', state.run === 'paper' ? '86.54%' : '86.01%'],
+      ['Test loss', state.run === 'paper' ? '0.5896' : '0.6095']
+    ];
+    $('runTable').innerHTML = rows.map((p) => '<tr><th>' + p[0] + '</th><td>' + p[1] + '</td></tr>').join('');
+    $('ckptKey').lastChild.textContent = 'checkpoint (epoch ' + r.checkpoint + ', lowest val loss)';
+  }
+
   // ---------- init ----------
   function init() {
-    if (!trials.length || !training) { $('oStatus').textContent = 'data files missing'; return; }
+    if (!trials.length || !runs) { $('oStatus').textContent = 'data files missing'; return; }
     buildLegend(); buildTrialButtons(); buildStages();
     const hm = $('heatmap');
     hm.addEventListener('mousemove', (e) => {
@@ -243,6 +263,12 @@
       document.querySelectorAll('[data-metric]').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
       drawChart();
     }));
+    document.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', () => {
+      state.run = b.dataset.run;
+      document.querySelectorAll('[data-run]').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+      drawChart(); renderRunTable();
+    }));
+    renderRunTable();
     if (nbTrial) drawHeatmap($('nbHeatmap'), nbTrial);
     drawChart();
     selectTrial(0);

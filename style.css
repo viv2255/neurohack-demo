@@ -143,3 +143,9 @@ main { padding-top: 16px; padding-bottom: 48px; display: flex; flex-direction: c
   .scan.run { animation-duration: .01s; }
   html { scroll-behavior: auto; }
 }
+
+/* Results grid tables + figure */
+.table-grid thead th { font-family: var(--sans); font-weight: 600; color: var(--ink); text-align: right; }
+.table-grid thead th:first-child, .table-grid tbody th { text-align: left; }
+.fig { margin: 0; }
+.fig img { display: block; width: 100%; height: auto; border: 1px solid var(--line-soft); }
